@@ -1,0 +1,79 @@
+{
+  "new_speakers": {
+    "speakers": 60,
+    "clips": 2700,
+    "accuracy": 0.9774074074074073,
+    "worst_speaker": 0.7333333333333333,
+    "median_speaker": 1.0,
+    "best_speaker": 1.0,
+    "accepted_right": 0.947037037037037,
+    "accepted_wrong": 0.0044444444444444444
+  },
+  "speaker_check_choose": {
+    "speakers": 30,
+    "owner_refused": 0.10266666666666668,
+    "stranger_accepted": 0.14058748403575988
+  },
+  "speaker_check": {
+    "speakers": 30,
+    "owner_refused": 0.10000000000000003,
+    "stranger_accepted": 0.07639846743295019
+  },
+  "owner": {
+    "limit": 0.7868108749389648,
+    "live": {
+      "clips": 360,
+      "before": 0.9722222222222222,
+      "after": 0.8666666666666667
+    },
+    "replayed_good_loudspeaker": {
+      "clips": 360,
+      "before": 0.9611111111111111,
+      "after": 0.8083333333333333
+    },
+    "replayed_phone_loudspeaker": {
+      "clips": 360,
+      "before": 0.6638888888888889,
+      "after": 0.04722222222222222
+    },
+    "strangers_any_word": {
+      "clips": 1350,
+      "before": 0.9496296296296296,
+      "after": 0.051111111111111114
+    }
+  },
+  "running_speech": {
+    "hours": 3.8231111111816665,
+    "clips_cut_out": 1280,
+    "false_commands": 92,
+    "per_hour": 24.064171122550547,
+    "by_word": {
+      "backward": 70,
+      "stop": 12,
+      "forward": 9,
+      "delete": 1
+    },
+    "per_hour_with_speaker_check": 0.0
+  },
+  "noise": {
+    "hours": 0.667283333335004,
+    "clips_cut_out": 124,
+    "false_commands": 1,
+    "per_hour": 1.4986137822476653,
+    "by_word": {
+      "forward": 1
+    },
+    "per_hour_with_speaker_check": 0.0
+  },
+  "everyday_sounds": {
+    "hours": 3.111111111166125,
+    "clips_cut_out": 804,
+    "false_commands": 5,
+    "per_hour": 1.607142857114438,
+    "by_word": {
+      "backward": 4,
+      "stop": 1
+    },
+    "per_hour_with_speaker_check": 0.0
+  }
+}
