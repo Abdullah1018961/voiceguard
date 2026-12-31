@@ -8,6 +8,7 @@ select = ["E", "F", "I", "W", "B"]
 
 [tool.ruff.lint.per-file-ignores]
 "src/voice_model.py" = ["E402"] # TensorFlow log settings must be set before the import
+"evaluation/*.py" = ["E402"] # src/ is added to the path first
 "src/windows_actions.py" = ["E501"] # long lines inside the PowerShell script
 
 [tool.pytest.ini_options]
