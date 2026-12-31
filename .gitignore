@@ -8,5 +8,8 @@ custom/
 rejected/
 custom.zip
 voiceguard_model*.zip
+model/seen_zips.txt
 model/installed_from.txt
+# the owner's voiceprint is personal data too
+voiceprint.json
 data/
