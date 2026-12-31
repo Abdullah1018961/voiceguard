@@ -1,6 +1,6 @@
 # VoiceGuard: voice control for a Windows laptop
 
-VoiceGuard listens to the microphone, recognises one spoken word with a small CNN, and carries out the matching command, all offline on the laptop.
+VoiceGuard listens to the microphone, recognises one spoken word with a small CNN, and carries out the matching command. The recognition runs offline on the laptop.
 
 [![CI](https://github.com/Abdullah1018961/voiceguard/actions/workflows/ci.yml/badge.svg)](https://github.com/Abdullah1018961/voiceguard/actions/workflows/ci.yml)
 ![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-4f46e5)
@@ -26,6 +26,8 @@ The network has only **103,485 parameters**, and the model file is 1.3 MB.
 ### Choosing the confidence limit
 
 A voice controller should rather miss a command than carry out a wrong one. I measured both sides in the simulated rooms and chose 0.8: 86.9% of my commands are carried out, and 1.8% of noise and other talk triggers something.
+
+The app adds one step that these figures do not include: a clip heard as `play` with low confidence, or as `_unknown_`, is checked again at four speeds and accepted as `play` from 0.9.
 
 ![Commands carried out and false triggers for each confidence limit](assets/threshold.png)
 
@@ -82,7 +84,7 @@ Real mode also starts by double-clicking `Start_VoiceGuard.bat`. While it listen
 
 ### Train it on your own voice
 
-1. Run `python src/record_custom.py` and record the words. It saves a clip only when it hears a real word.
+1. Run `python src/record_custom.py` and record the words. It saves a clip only when the sound is loud and long enough to be a word.
 2. Choose "Build custom.zip" in its menu.
 3. Open `notebooks/VoiceGuard_Training.ipynb` in Google Colab with a T4 GPU, upload `custom.zip`, and run all cells.
 4. Leave the downloaded `voiceguard_model.zip` in your Downloads folder. The app installs it on the next start.
@@ -111,13 +113,14 @@ pytest
 ruff check .
 ```
 
-The live loop is tested with a scripted microphone. The tests prove that `delete` never runs without `yes`, that low confidence is ignored, and that test mode never acts.
+The live loop is tested with a scripted microphone. The tests check that `delete` never runs without a `yes` in time, that low confidence is ignored, and that test mode never acts.
 
 ## Limitations
 
 - The six new words have only 5 clean test clips each, so their individual scores are rough.
 - They were tested on one voice, mine. Other speakers will probably need their own recordings.
 - `forward` is often confused with `four`: 20 of 160 clips in the clean test.
+- The 0.8 limit was chosen on the same room test it is reported on, so those figures are slightly optimistic.
 - The commands work on Windows only.
 
 My recordings are not in this repository, because a voice is personal data.
@@ -130,8 +133,9 @@ My recordings are not in this repository, because a voice is personal data.
 
 </details>
 
-## Author
+---
 
-**Abdullah Haider**, 2025(S)-CYS-69, Section B, Department of Cyber Security, UET Lahore. Semester project for Artificial Intelligence.
-
-See also: [all my AI lab work](https://github.com/Abdullah1018961/AI_ML_LAB_CYS_69)
+**Abdullah Haider** · 2025(S)-CYS-69 · Section B<br>
+CYS-241L Artificial Intelligence · Instructor: Hafiz Muhammad Mubashar Imran<br>
+Department of Cyber Security, University of Engineering and Technology (UET), Lahore<br>
+[All labs](https://github.com/Abdullah1018961/AI_ML_LAB_CYS_69)
