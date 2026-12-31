@@ -26,3 +26,9 @@ def test_word_is_centred_in_one_second():
     centre = np.average(np.arange(len(clip)), weights=clip**2) / rc.SR
     assert len(clip) == rc.SR
     assert centre == pytest.approx(0.5, abs=0.05)
+
+
+def test_somebody_talking_does_not_raise_the_room_level_much():
+    quiet = np.random.default_rng(0).normal(0, 0.001, rc.SR)
+    talking = quiet + burst(1.0, 0.2, 0.6)
+    assert rc.room_level(talking) < 2 * rc.room_level(quiet)

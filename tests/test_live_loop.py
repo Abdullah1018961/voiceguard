@@ -17,7 +17,7 @@ class FakeMic:
 
 
 class FakeModel:
-    labels = ("delete", "yes", "no", "chrome", "_unknown_")
+    labels = ("delete", "yes", "no", "chrome", "seven", "_unknown_")
 
     def predict(self, heard):
         word, confidence = heard
@@ -32,14 +32,15 @@ def say(monkeypatch):
     """say(("delete", 0.95), ("yes", 0.95)) runs the loop and returns the actions that were carried out."""
     done = []
 
-    def play(*words, do_actions=True):
-        script = iter([("ok", w) for w in words] + [("key", "q")])
+    def play(*words, do_actions=True, owner=None):
+        # a word is (text, confidence); a plain string is a capture status such as "bad" or "timeout"
+        script = iter([(w, None) if isinstance(w, str) else ("ok", w) for w in words] + [("key", "q")])
         monkeypatch.setattr(app.rc, "Mic", FakeMic)
         monkeypatch.setattr(app.rc, "calibrate", lambda mic: 0.001)
         monkeypatch.setattr(app.rc, "tick", lambda mic: None)
         monkeypatch.setattr(app.rc, "capture", lambda mic, noise: next(script))
         monkeypatch.setattr(app, "ACTIONS", {w: (f"do {w}", lambda w=w: done.append(w)) for w in ("delete", "chrome")})
-        app.listen(FakeModel(), 0.8, do_actions)
+        app.listen(FakeModel(), 0.8, do_actions, owner)
         return done
 
     return play
@@ -78,3 +79,46 @@ def test_yes_after_the_time_limit_does_not_delete(say, monkeypatch):
     clock = iter(range(0, 1000, app.CONFIRM_SECONDS + 1))
     monkeypatch.setattr(app.time, "time", lambda: next(clock))
     assert say(("delete", 0.95), ("yes", 0.95)) == []
+
+
+@pytest.mark.parametrize("unclear", [("yes", 0.5), ("_unknown_", 0.99), ("_silence_", 0.9), "bad"])
+def test_unclear_speech_cancels_delete(say, unclear):
+    assert say(("delete", 0.95), unclear, ("yes", 0.95)) == []
+
+
+def test_delete_can_be_said_again_after_a_cancel(say):
+    assert say(("delete", 0.95), "bad", ("delete", 0.95), ("yes", 0.95)) == ["delete"]
+
+
+def test_silence_alone_does_not_cancel_before_the_time_is_up(say):
+    assert say(("delete", 0.95), "timeout", ("yes", 0.95)) == ["delete"]
+
+
+class Owner:
+    """Accepts every clip except those with confidence 0.91, which stand for another person."""
+
+    def is_owner(self, clip):
+        return clip[1] != 0.91, 0.8
+
+
+def test_secure_mode_refuses_other_voices(say):
+    assert say(("chrome", 0.91), owner=Owner()) == []
+    assert say(("chrome", 0.95), owner=Owner()) == ["chrome"]
+
+
+def test_secure_delete_needs_the_random_digit(say, monkeypatch):
+    monkeypatch.setattr(app.secrets, "choice", lambda digits: "seven")
+    assert say(("delete", 0.95), ("yes", 0.95), owner=Owner()) == []  # what a recording would play
+    assert say(("delete", 0.95), ("seven", 0.91), owner=Owner()) == []  # right digit, wrong person
+    assert say(("delete", 0.95), ("seven", 0.95), owner=Owner()) == ["delete"]
+
+
+def test_measures_the_room_again_when_it_is_quiet_again(say, monkeypatch):
+    levels, used = iter([0.001, 0.1, 0.001]), []
+    monkeypatch.setattr(app.time, "time", lambda: 0)
+    script = iter([("bad", "")] * 4 + [("timeout", None), ("key", "q")])
+    say()  # installs the fake microphone
+    monkeypatch.setattr(app.rc, "calibrate", lambda mic: next(levels))
+    monkeypatch.setattr(app.rc, "capture", lambda mic, noise: used.append(noise) or next(script))
+    app.listen(FakeModel(), 0.8, False)
+    assert used == [0.001] * 4 + [0.1, 0.001]
