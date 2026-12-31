@@ -4,6 +4,7 @@ python assets/make_figures.py                  results chart only
 python assets/make_figures.py path/to/clip.wav also redraws pipeline.png from a one-second clip
 """
 
+import json
 import sys
 from pathlib import Path
 
@@ -19,6 +20,33 @@ plt.rcParams.update({"font.size": 11, "axes.spines.top": False, "axes.spines.rig
 THRESHOLD = [0.5, 0.6, 0.7, 0.8, 0.9]
 COMMAND_DONE = [92.0, 89.6, 88.7, 86.9, 82.2]
 FALSE_TRIGGER = [10.4, 7.2, 4.7, 1.8, 0.4]
+
+
+def security_chart():
+    """Before and after the speaker check, from evaluation/results.json."""
+    owner = json.loads((HERE.parent / "evaluation" / "results.json").read_text(encoding="utf-8"))["owner"]
+    rows = (
+        ("My own voice\n(should work)", "live"),
+        ("30 strangers", "strangers_any_word"),
+        ("My voice replayed,\ngood loudspeaker*", "replayed_good_loudspeaker"),
+        ("My voice replayed,\nphone loudspeaker*", "replayed_phone_loudspeaker"),
+    )
+    fig, ax = plt.subplots(figsize=(11, 4.6))
+    for i, (_, key) in enumerate(rows):
+        for shift, part, colour in ((-0.19, "before", AMBER), (0.19, "after", INDIGO)):
+            v = 100 * owner[key][part]
+            ax.barh(i + shift, v, height=0.34, color=colour, label=part if i == 0 else None)
+            ax.text(v + 1, i + shift, f"{v:.1f}%", va="center", color="#1f2937")
+    ax.set(xlim=(0, 108), xlabel="Words accepted (%)", yticks=range(len(rows)), yticklabels=[r[0] for r in rows])
+    ax.invert_yaxis()
+    ax.set_title("The speaker check stops strangers, but not a good recording of me", loc="left", pad=30)
+    handles, _ = ax.get_legend_handles_labels()
+    names = ["without speaker check", "with speaker check"]
+    ax.legend(handles, names, ncol=2, frameon=False, loc="lower left", bbox_to_anchor=(-0.01, 0.99))
+    fig.text(0.99, 0.01, "* simulated loudspeaker and room", ha="right", color=SLATE, fontsize=9)
+    fig.tight_layout()
+    fig.savefig(HERE / "security.png", dpi=150)
+    plt.close(fig)
 
 
 def threshold_chart():
@@ -67,5 +95,6 @@ def pipeline(path):
 
 if __name__ == "__main__":
     threshold_chart()
+    security_chart()
     if len(sys.argv) > 1:
         pipeline(sys.argv[1])
