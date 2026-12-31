@@ -210,12 +210,17 @@ class Mic:
         return np.concatenate(out)[:need]
 
 
+def room_level(y):
+    """Room noise RMS. The quieter part of the second counts, so somebody talking does not raise it much."""
+    return float(np.percentile(frame_rms(y), 20))
+
+
 def calibrate(mic):
     print("  measuring room noise - stay quiet for 1 second...", end=" ", flush=True)
     mic.flush()
     time.sleep(0.2)
     mic.flush()
-    noise = float(np.median(frame_rms(mic.read(1.0))))
+    noise = room_level(mic.read(1.0))
     print(f"ok (noise level {noise:.4f})")
     if noise > 0.03:
         print("  ! the room is quite loud - turn off music/TV or move closer to the mic")
@@ -236,7 +241,7 @@ def capture(mic, noise):
     ("ok", clip) | ("bad", reason) | ("timeout", None) | ("key", k)"""
     thr_on, thr_off = max(noise * 4, 0.015), max(noise * 2.5, 0.010)
     pre = collections.deque(maxlen=int(PREROLL * SR / FRAME))
-    buf, loud_run, quiet_run, t0 = None, 0, 0, time.time()
+    buf, loud_run, quiet_run, waited = None, 0, 0, 0
     max_frames = int((PREROLL + MAX_WORD + END_SILENCE + 0.2) * SR / FRAME)
     while True:
         k = key()
@@ -247,11 +252,12 @@ def capture(mic, noise):
             continue
         r = float(np.sqrt(np.mean(b**2)))
         if buf is None:  # waiting for the word to start
+            waited += 1
             pre.append(b)
             loud_run = loud_run + 1 if r > thr_on else 0
             if loud_run >= 3:  # 30 ms of voice -> word started
                 buf = list(pre)
-            elif time.time() - t0 > WAIT_HINT:
+            elif waited * FRAME > WAIT_HINT * SR:
                 return "timeout", None
             continue
         buf.append(b)  # inside the word

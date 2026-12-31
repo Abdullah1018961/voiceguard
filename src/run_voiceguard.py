@@ -6,61 +6,32 @@ VoiceGuard - run the trained model live on this laptop.
     python src/run_voiceguard.py --check      runs the model on your recorded clips in custom/
     python src/run_voiceguard.py --conf 0.7   change the minimum confidence (default 0.8)
 
-A newer voiceguard_model.zip in your Downloads folder is unpacked to model/ automatically,
-with a dated backup in Documents/VoiceGuard_backup.
+    python src/run_voiceguard.py --enroll     learns the owner's voice from the clips in custom/
+    python src/run_voiceguard.py --secure     only the owner's voice; delete asks for a random digit
+
+A new voiceguard_model.zip in your Downloads folder is only installed after you approve it by its
+SHA-256 (see model_installer.py).
 
 Keys while listening:   r = measure the room noise again   p = pause   q = quit
 """
 
 import argparse
-import glob
 import os
-import shutil
+import secrets
+import sys
 import threading
 import time
-import zipfile
 
 import soundfile as sf
 
 import record_custom as rc  # same microphone code that recorded the training clips
-from voice_model import MODEL_DIR, ROOT, VoiceModel
+from model_installer import offer_new_model
+from speaker_check import SpeakerCheck, enroll
+from voice_model import VoiceModel
 from windows_actions import ACTIONS, MEDIA, NEEDS_YES
 
-DOWNLOADS = os.path.join(os.path.expanduser("~"), "Downloads")
-CONFIRM_SECONDS = 8  # time to say "yes" after "delete"
-
-
-def install_newest_zip():
-    """If Downloads has a newer voiceguard_model.zip than model/, unpack it and keep a backup."""
-    zips = glob.glob(os.path.join(DOWNLOADS, "voiceguard_model*.zip")) + glob.glob(
-        os.path.join(ROOT, "voiceguard_model*.zip")
-    )
-    if not zips:
-        return
-    newest = max(zips, key=os.path.getmtime)
-    stamp = os.path.join(MODEL_DIR, "installed_from.txt")
-    ident = f"{newest}|{os.path.getmtime(newest)}|{os.path.getsize(newest)}"
-    if os.path.exists(stamp):
-        with open(stamp, encoding="utf-8") as f:
-            if f.read() == ident:
-                return
-    with zipfile.ZipFile(newest) as z:
-        names = z.namelist()
-        if "voiceguard_model.keras" not in names or "config.json" not in names:
-            print(f"! {newest} is not a complete model zip - ignoring it")
-            return
-        os.makedirs(MODEL_DIR, exist_ok=True)
-        for n in ("voiceguard_model.keras", "config.json", "confusion_matrix.png", "training_curves.png"):
-            if n in names:
-                z.extract(n, MODEL_DIR)
-    os.makedirs(rc.BACKUP_DIR, exist_ok=True)
-    backup = os.path.join(
-        rc.BACKUP_DIR, time.strftime("voiceguard_model_%Y%m%d_%H%M%S.zip", time.localtime(os.path.getmtime(newest)))
-    )
-    shutil.copy2(newest, backup)
-    with open(stamp, "w", encoding="utf-8") as f:
-        f.write(ident)
-    print(f"New model installed from {newest}\nBackup copy: {backup}")
+CONFIRM_SECONDS = 8  # time to say "yes" (or the digit) after "delete"
+DIGITS = ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
 
 
 def check(model):
@@ -79,29 +50,61 @@ def check(model):
     print(f"  TOTAL {right}/{total}" if total else "  no clips found in custom/")
 
 
-def listen(model, min_conf, do_actions):
-    print(
-        "\n"
-        + (
-            "REAL mode - commands WILL be carried out"
-            if do_actions
-            else "TEST mode - only shows what it hears (add --actions to carry out commands)"
-        )
-    )
+def decide(model, clip, min_conf):
+    """(word, confidence, accepted, note) for one clip. The tests in evaluation/ use this too."""
+    word, conf, word2, conf2 = model.predict(clip)
+    note = f"(2nd: {word2} {conf2:.0%})"
+    if conf < min_conf or word == "_unknown_":
+        second = model.recheck(clip, word)
+        if second:
+            word, conf = second
+            note = "(second check)"
+    return word, conf, conf >= min_conf and not word.startswith("_"), note
+
+
+def enroll_owner():
+    """Make the voiceprint from the clips in custom/. It stays on this laptop."""
+    clips = []
+    for w in rc.CUSTOM_WORDS:  # 10 clips of each word, spread over the recording
+        files = rc.files_in(w)
+        for f in files[:: max(1, len(files) // 10)][:10]:
+            clips.append(sf.read(os.path.join(rc.OUT, w, f), dtype="float32")[0])
+    try:
+        enroll(clips).save()
+    except ValueError as e:
+        sys.exit(f"Cannot enroll: {e}. Record your words first: python src/record_custom.py")
+    print(f"Voiceprint made from {len(clips)} clips. Start with --secure to use it.")
+
+
+def listen(model, min_conf, do_actions, owner=None):
+    """owner = a SpeakerCheck: then only that voice is accepted, and delete asks for a random digit."""
+    print()
+    if do_actions:
+        print("REAL mode - commands WILL be carried out")
+    else:
+        print("TEST mode - only shows what it hears (add --actions to carry out commands)")
+    if owner:
+        print("SECURE - only the enrolled voice is accepted")
     for w, (what, _) in ACTIONS.items():
         if w in model.labels:
-            print(f"  {w:11s} {what}" + ("   (then say YES to confirm)" if w in NEEDS_YES else ""))
+            print(f"  {w:11s} {what}" + ("   (must be confirmed)" if w in NEEDS_YES else ""))
     print(f"Minimum confidence {min_conf:.0%}.   r = measure room again   p = pause   q = quit\n")
-    waiting, waiting_until, bad = None, 0.0, 0
+    waiting, waiting_until, answer, bad = None, 0.0, "yes", 0
     with rc.Mic() as mic:
-        noise = rc.calibrate(mic)
+        noise = quiet_room = rc.calibrate(mic)
         mic.flush()
         print("Listening... say a command.\n")
         while True:
             status, val = rc.capture(mic, noise)
+            if waiting and time.time() > waiting_until:
+                print(f"  {waiting}: cancelled, no {answer.upper()} heard in time")
+                waiting = None
             if status == "key":
                 if val == "q":
                     return
+                if waiting:
+                    print(f"  {waiting}: cancelled")
+                    waiting = None
                 if val == "r":
                     noise = rc.calibrate(mic)
                 if val == "p":
@@ -111,6 +114,9 @@ def listen(model, min_conf, do_actions):
                     mic.flush()
                 continue
             if status == "bad":
+                if waiting:  # unclear speech is not a yes
+                    print(f"  {waiting}: cancelled, that was not a clear {answer.upper()}")
+                    waiting = None
                 bad += 1
                 if bad >= 4:  # room got louder -> adapt
                     print("  (lots of background sound)")
@@ -118,37 +124,38 @@ def listen(model, min_conf, do_actions):
                     mic.flush()
                     bad = 0
                 continue
+            if status == "timeout" and noise > 1.5 * quiet_room:  # quieter again -> do not stay half deaf
+                noise = rc.calibrate(mic)
+                mic.flush()
             if status != "ok":
                 continue
             bad = 0
-            word, conf, word2, conf2 = model.predict(val)
-            line = f"  {word:12s} {conf:4.0%}   (2nd: {word2} {conf2:.0%})"
-            if conf < min_conf or word == "_unknown_":
-                second = model.recheck(val, word)
-                if second:
-                    word, conf = second
-                    line = f"  {word:12s} {conf:4.0%}   (second check)"
-            if waiting and time.time() > waiting_until:
-                print(f"  {waiting}: cancelled, no YES heard")
-                waiting = None
-            if word.startswith("_") or conf < min_conf:
+            word, conf, accepted, note = decide(model, val, min_conf)
+            line = f"  {word:12s} {conf:4.0%}   {note}"
+            if accepted and owner:
+                accepted, score = owner.is_owner(val)
+                line += f"   voice {score:.2f}" + ("" if accepted else " = not the owner")
+            if waiting:  # only a clear, accepted answer confirms; everything else cancels
+                command, waiting = waiting, None
+                if accepted and word == answer:
+                    print(line)
+                    run(command, do_actions)
+                else:
+                    print(f"{line}\n  {command}: cancelled, that was not a clear {answer.upper()}")
+                continue
+            if not accepted:
                 print(line + "   ignored")
                 continue
-            if waiting:
-                if word == "yes":
-                    print(line)
-                    word, waiting = waiting, None
-                    run(word, do_actions)
-                    continue
-                print(f"  {waiting}: cancelled")
-                waiting = None
             if word not in ACTIONS:
                 print(line + "   (no action for this word)")
                 continue
             print(line)
             if word in NEEDS_YES:
-                print(f"     say YES within {CONFIRM_SECONDS} s to {ACTIONS[word][0]}  (anything else = cancel)")
-                rc.tick(mic)  # short sound = "now say yes"
+                # a random digit cannot be prepared on a recording, a "yes" can
+                answer = secrets.choice(DIGITS) if owner else "yes"
+                what = ACTIONS[word][0]
+                print(f"     say {answer.upper()} within {CONFIRM_SECONDS} s to {what}  (anything else = cancel)")
+                rc.tick(mic)  # short sound = "now answer"
                 waiting, waiting_until = word, time.time() + CONFIRM_SECONDS
             else:
                 run(word, do_actions)
@@ -171,8 +178,16 @@ def main():
     a.add_argument("--actions", action="store_true", help="really carry out the commands")
     a.add_argument("--check", action="store_true", help="test the model on the clips in custom/")
     a.add_argument("--conf", type=float, default=0.8, help="minimum confidence 0-1 (default 0.8)")
+    a.add_argument("--enroll", action="store_true", help="make a voiceprint of the owner from custom/")
+    a.add_argument("--secure", action="store_true", help="accept only the enrolled voice, random digit for delete")
     args = a.parse_args()
-    install_newest_zip()
+    if args.enroll:
+        enroll_owner()
+        return
+    owner = SpeakerCheck.load() if args.secure else None
+    if args.secure and owner is None:
+        sys.exit("No voiceprint yet. Run: python src/run_voiceguard.py --enroll")
+    offer_new_model()
     model = VoiceModel()
     acc, room = model.cfg.get("test_accuracy"), model.cfg.get("room_test_accuracy")
     print(
@@ -186,7 +201,7 @@ def main():
         if args.actions:
             threading.Thread(target=MEDIA.ask, args=("ping",), daemon=True).start()
         try:
-            listen(model, args.conf, args.actions)
+            listen(model, args.conf, args.actions, owner)
         except KeyboardInterrupt:
             pass
         finally:
