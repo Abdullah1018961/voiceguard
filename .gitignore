@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.venv/
+# voice recordings are personal data and stay on the laptop
+custom/
+rejected/
+custom.zip
+voiceguard_model*.zip
+model/installed_from.txt
+data/
