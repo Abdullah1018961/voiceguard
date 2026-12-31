@@ -12,7 +12,7 @@ from audio_features import MfccExtractor, change_speed
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODEL_DIR = os.path.join(ROOT, "model")
-RECHECK = {"play": 0.9}  # weak words that get a second look, and the confidence they then need
+RECHECK = {"play": 0.9}  # words that get a second look, and the confidence they then need
 
 
 class VoiceModel:
@@ -50,7 +50,7 @@ class VoiceModel:
         return self.labels[a], float(p[a]), self.labels[b], float(p[b])
 
     def recheck(self, y, heard):
-        """Second look for weak words (RECHECK): was it one of them, just said faster / slower than in training?
+        """Second look for the words in RECHECK: was it one of them, just said faster / slower than in training?
         Returns (word, confidence) or None. Only used when the first answer was unsure or _unknown_."""
         found = [(0.0, None)]
         for word, need in RECHECK.items():
