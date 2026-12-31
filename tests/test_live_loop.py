@@ -2,8 +2,7 @@
 
 import pytest
 
-pytest.importorskip("sounddevice", exc_type=(ImportError, OSError))
-import run_voiceguard as app  # noqa: E402
+import run_voiceguard as app
 
 
 class FakeMic:
@@ -72,3 +71,10 @@ def test_anything_else_cancels_delete(say):
 
 def test_test_mode_never_acts(say):
     assert say(("chrome", 0.95), do_actions=False) == []
+
+
+def test_yes_after_the_time_limit_does_not_delete(say, monkeypatch):
+    # every look at the clock is 9 seconds later, so "yes" comes after the 8 second limit
+    clock = iter(range(0, 1000, app.CONFIRM_SECONDS + 1))
+    monkeypatch.setattr(app.time, "time", lambda: next(clock))
+    assert say(("delete", 0.95), ("yes", 0.95)) == []

@@ -1,8 +1,7 @@
 import numpy as np
 import pytest
 
-pytest.importorskip("sounddevice", exc_type=(ImportError, OSError))
-import record_custom as rc  # noqa: E402
+import record_custom as rc
 
 
 def burst(seconds, at, length=0.4):
